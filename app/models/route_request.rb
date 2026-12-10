@@ -64,9 +64,15 @@ class RouteRequest
   end
 
   def options_are_valid
-    return if options.is_a?(Hash)
+    unless options.is_a?(Hash)
+      errors.add(:options, "must be an object")
+      return
+    end
 
-    errors.add(:options, "must be an object")
+    return unless options.key?(:include_details)
+    return if [true, false].include?(options[:include_details])
+
+    errors.add(:options, "include_details must be a boolean")
   end
 
   def normalized_points

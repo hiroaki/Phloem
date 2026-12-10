@@ -57,6 +57,7 @@ Environment variables used by the current MVP:
 - `GRAPH_HOPPER_API_KEY` optional
 - `GRAPH_HOPPER_TIMEOUT_SECONDS` defaults to `5`
 - `GRAPH_HOPPER_RESTRICTED_PLAN` defaults to `false`; enables compatibility mode for restricted GraphHopper plans. Currently this suppresses flexible-mode request parameters where needed (for example, it avoids sending `ch.disable=true`)
+- `GRAPH_HOPPER_ELEVATION_ENABLED` defaults to `false`. Set it to `true` in the Phloem process or pass `-e GRAPH_HOPPER_ELEVATION_ENABLED=true` to Docker only after verifying that the graph served by `GRAPH_HOPPER_BASE_URL` has elevation data. Recheck this setting when changing the upstream. Phloem sends `elevation: true` only for detailed requests on that connection. Phloem does not probe elevation capability or retry without elevation. A 2D graph can return apparently valid zeroes for missing elevation when queried via GraphHopper JSON POST, so a successful request alone does not confirm support.
 - `PHLOEM_ROUTE_PROFILES` optional; comma-separated abstract profile names exposed by the API. Defaults to `car,bike,foot` when unset
 - `PHLOEM_PROFILE_MAP` optional; JSON map of abstract profile name to provider profile name. Defaults to identity mapping for `PHLOEM_ROUTE_PROFILES` (for example, `{"car":"car","bike":"bike","foot":"foot"}`)
 - `PHLOEM_PROFILE_PROBE_ON_BOOT` defaults to `true` outside test; when enabled, Phloem probes each configured profile at boot and excludes profiles that fail probe requests
@@ -111,7 +112,54 @@ Response:
 }
 ```
 
-Error envelope:
+#### Optional route details
+
+Set `options.include_details` to the JSON boolean `true` to request instructions and snapped waypoints in the same search. Omitting it or sending `false` keeps the single `route` response with its original fields and 2D geometry. Any other value returns HTTP 422 with the `validation_error` envelope.
+
+```json
+{
+  "profile": "car",
+  "points": [
+    { "lat": 35.68, "lon": 139.76 },
+    { "lat": 35.69, "lon": 139.77 }
+  ],
+  "options": { "include_details": true, "locale": "ja-JP" }
+}
+```
+
+The response has the same `route` envelope. This example uses synthetic data.
+
+```json
+{
+  "route": {
+    "geometry": {
+      "type": "LineString",
+      "coordinates": [[139.761, 35.681], [139.765, 35.685], [139.771, 35.691]]
+    },
+    "distance_meters": 1234.5,
+    "duration_seconds": 456.7,
+    "provider": "graphhopper",
+    "warnings": [],
+    "snapped_waypoints": [[139.761, 35.681], [139.771, 35.691]],
+    "instructions": [
+      { "coordinate": [139.761, 35.681], "text": "出発", "distance_meters": 0, "duration_seconds": 0, "provider_code": 0 },
+      { "coordinate": [139.761, 35.681], "text": "直進", "street_name": "テスト通り", "distance_meters": 1234.5, "duration_seconds": 456.7, "provider_code": 0 },
+      { "coordinate": [139.771, 35.691], "text": "到着", "distance_meters": 0, "duration_seconds": 0, "provider_code": 4 }
+    ]
+  }
+}
+```
+
+- `snapped_waypoints` is an array of positions selected by the engine on the routing network. Its indexes correspond to the request's Start, any Via points, and Goal in input order. If supplied, it always contains one valid position per input. An absent upstream field is omitted. Invalid coordinates, an invalid container, or a count mismatch cause the entire field to be omitted with a warning.
+- `instructions` is an array of instructions in upstream order. Each item has a `coordinate` resolved by Phloem from the first index in the provider's inclusive interval. Start, Via, Goal, repeated positions, and zero-length or zero-duration instructions are retained when valid. The optional fields are `text` and `street_name` (strings), `distance_meters` and `duration_seconds` (non-negative numbers), and `provider_code` (integer). Interpret `provider_code` with `route.provider`. For GraphHopper, it is the upstream maneuver `sign`. Durations are seconds, including fractions, for the route and for each instruction.
+- A missing upstream `instructions` field is omitted. An explicit empty list is returned as `[]`. An invalid container is omitted with a warning. Items with an invalid interval or invalid referenced position are skipped with a warning, and the field is omitted if every item was skipped. Missing optional attributes are omitted. Invalid optional attributes are omitted with a warning, leaving a usable instruction coordinate intact. These diagnostics are human-readable strings in the existing `warnings` array. Geometry retains its existing structural validation.
+- Positions in geometry, snaps, and instructions use `[longitude, latitude]` in decimal degrees. When elevation is requested via the connection setting and a finite height is supplied, the position is `[longitude, latitude, elevation]` with elevation in meters. A single result may mix 2D and 3D positions. Zero and negative heights are valid. Missing, malformed, or unrequested heights are omitted from the position.
+- `options.locale` is forwarded as a string, including values such as `ja`, `ja-JP`, `en`, and `en-US`. When omitted or given as a non-string, Phloem leaves the locale to the upstream. Supported languages and fallback behavior depend on the upstream.
+- Phloem versions before this feature accept unknown keys in `options` without forwarding them. Clients can use the base route when optional detail fields are missing on an older deployment.
+
+See the [route fixtures](spec/fixtures/files/route_details) for paired requests and responses covering legacy, detail, elevation, partial-detail, and Via cases. They use synthetic data and are checked against responses from the Rails endpoint with a stubbed GraphHopper upstream.
+
+#### Error envelope
 
 ```json
 {
@@ -223,5 +271,5 @@ PHLOEM_API_KEY=your-shared-key ./scripts/route_smoke_test.sh
 ## Notes
 
 - The project remains intentionally stateless.
-- The public API avoids GraphHopper-specific response fields.
+- The public API normalizes routing data and identifies any provider-specific maneuver code through the route's provider.
 - See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) and [docs/DEVELOPMENT.ja.md](docs/DEVELOPMENT.ja.md) for project status and the next milestone plan.
