@@ -116,4 +116,4 @@ The next milestone should focus on tightening the MVP rather than widening the s
 - `spec/requests/route_spec.rb`
 - `spec/adapters/graph_hopper_adapter_spec.rb`
 
-See the [API contract and configuration](../README.md#optional-route-details) for route details and the [paired request and response fixtures](../spec/fixtures/files/route_details).
+Request route details with `options.include_details: true`. To request elevation as well, verify that the upstream graph supports it and set `GRAPH_HOPPER_ELEVATION_ENABLED=true`. The [API contract](../README.md#optional-route-details) describes coordinates, units and missing fields. Request specs verify the [paired request and response fixtures](../spec/fixtures/files/route_details) against a stubbed upstream.
