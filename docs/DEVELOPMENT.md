@@ -23,12 +23,14 @@ Build Phloem as a thin, provider-neutral routing facade that starts with GraphHo
 ### API and contract
 - request validation for `profile`, `points`, and `options`
 - normalized route response serialization
+- opt-in snapped waypoints and turn instructions in the single-route response
 - stable validation, upstream timeout, upstream error, and authentication error envelopes
 
 ### Provider integration
 - GraphHopper adapter behind a provider abstraction
 - routing orchestration through `RoutingService`
 - environment-driven provider configuration
+- elevation for detailed routes on explicitly enabled GraphHopper connections
 
 ### Operational baseline
 - local GraphHopper runtime isolated under `tools/routing/graphhopper`
@@ -40,6 +42,7 @@ Build Phloem as a thin, provider-neutral routing facade that starts with GraphHo
 ### Verification
 - request specs for public API behavior
 - adapter specs for GraphHopper mapping and timeout handling
+- offline request and adapter specs for route details with shared API fixtures
 - successful manual smoke test through the Rails endpoint against local GraphHopper
 
 ## Current Scope
@@ -58,7 +61,6 @@ Build Phloem as a thin, provider-neutral routing facade that starts with GraphHo
 ### Explicitly out of scope for v1
 - `POST /match`
 - `GET /capabilities`
-- turn-by-turn instructions
 - matrix or isochrone endpoints
 - provider-specific advanced costing exposure
 - database-backed request history
@@ -84,7 +86,6 @@ The next milestone should focus on tightening the MVP rather than widening the s
 5. Decide whether a richer `GET /capabilities` endpoint is needed beyond Rails `GET /up`.
 
 ### Non-goals for the next slice unless requirements change
-- turn-by-turn instructions
 - matrix or isochrone support
 - request persistence, quotas, analytics, or admin UI
 - provider-specific costing controls in the public API
@@ -114,3 +115,5 @@ The next milestone should focus on tightening the MVP rather than widening the s
 - `config/routes.rb`
 - `spec/requests/route_spec.rb`
 - `spec/adapters/graph_hopper_adapter_spec.rb`
+
+See the [API contract and configuration](../README.md#optional-route-details) for route details and the [paired request and response fixtures](../spec/fixtures/files/route_details).

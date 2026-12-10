@@ -23,12 +23,14 @@ Phloem を、まずは GraphHopper を backend に持つ provider 非依存の�
 ### API と契約
 - `profile`、`points`、`options` の request validation
 - 正規化された route response serialization
+- 単一経路レスポンスでの採用地点と案内情報の opt-in
 - validation error、upstream timeout、upstream error、authentication error の安定した envelope
 
 ### Provider 統合
 - provider abstraction の背後にある GraphHopper adapter
 - `RoutingService` による routing orchestration
 - environment variable による provider 設定
+- 標高対応を明示設定した GraphHopper 接続先からの詳細検索時の標高取得
 
 ### 運用ベースライン
 - `tools/routing/graphhopper` に分離されたローカル GraphHopper runtime
@@ -40,6 +42,7 @@ Phloem を、まずは GraphHopper を backend に持つ provider 非依存の�
 ### 検証
 - public API 振る舞いに対する request specs
 - GraphHopper の写像と timeout handling に対する adapter specs
+- 上流をスタブ化した詳細検索の request spec、adapter spec、API fixture
 - ローカル GraphHopper 経由で Rails endpoint を叩く manual smoke test の成功
 
 ## 現在のスコープ
@@ -58,7 +61,6 @@ Phloem を、まずは GraphHopper を backend に持つ provider 非依存の�
 ### v1 で明示的に対象外とするもの
 - `POST /match`
 - `GET /capabilities`
-- turn-by-turn instructions
 - matrix / isochrone endpoints
 - provider 固有の advanced costing の露出
 - DB による request history
@@ -84,7 +86,6 @@ Phloem を、まずは GraphHopper を backend に持つ provider 非依存の�
 5. Rails 標準の `GET /up` を超える `GET /capabilities` が必要か判断する。
 
 ### 要件が変わらない限り次の slice でやらないもの
-- turn-by-turn instructions
 - matrix / isochrone 対応
 - request persistence、quota、analytics、admin UI
 - public API における provider 固有 costing 制御
@@ -114,3 +115,5 @@ Phloem を、まずは GraphHopper を backend に持つ provider 非依存の�
 - `config/routes.rb`
 - `spec/requests/route_spec.rb`
 - `spec/adapters/graph_hopper_adapter_spec.rb`
+
+詳細取得には `options.include_details: true` を指定します。標高は接続先の対応を確認したうえで `GRAPH_HOPPER_ELEVATION_ENABLED=true` を設定した場合に要求します。座標形式、欠落時の扱い、単位は [API 契約](../README.md#optional-route-details) を参照してください。[要求・レスポンスの fixture](../spec/fixtures/files/route_details) は上流をスタブ化した request spec で検証しています。
