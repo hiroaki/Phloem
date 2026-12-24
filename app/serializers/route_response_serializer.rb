@@ -10,7 +10,8 @@ class RouteResponseSerializer
         distance_meters: @route.fetch(:distance_meters),
         duration_seconds: @route.fetch(:duration_seconds),
         provider: @route.fetch(:provider),
-        warnings: Array(@route[:warnings])
+        warnings: Array(@route[:warnings]),
+        **@route.slice(:snapped_waypoints, :instructions)
       }
     }
   end
