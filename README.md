@@ -198,7 +198,7 @@ If no usage metadata has been captured yet (or the active provider does not prov
 
 ### Development Requirements
 
-- Ruby 3.4.9 via `rbenv`
+- Ruby 3.4.13 via `rbenv`
 - Bundler 4+
 - A reachable GraphHopper instance
 
