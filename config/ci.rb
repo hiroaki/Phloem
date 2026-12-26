@@ -5,6 +5,9 @@ CI.run do
 
   step "Security: Gem audit", "bin/bundler-audit"
 
+  step "Tests: RSpec", "bundle exec rspec"
+
+  step "Tests: Rails boot and eager load", "bin/rails runner 'Rails.application.eager_load!; puts \"Rails eager load: ok\"'"
 
   # Optional: set a green GitHub commit status to unblock PR merge.
   # Requires the `gh` CLI and `gh extension install basecamp/gh-signoff`.

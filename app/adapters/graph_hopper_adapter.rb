@@ -15,16 +15,20 @@ class GraphHopperAdapter < RoutingProvider
     base_url: ENV.fetch("GRAPH_HOPPER_BASE_URL", "http://localhost:8989"),
     api_key: ENV["GRAPH_HOPPER_API_KEY"],
     timeout: ENV.fetch("GRAPH_HOPPER_TIMEOUT_SECONDS", "5").to_f,
-    restricted_plan: ENV["GRAPH_HOPPER_RESTRICTED_PLAN"]
+    restricted_plan: ENV["GRAPH_HOPPER_RESTRICTED_PLAN"],
+    elevation_enabled: ENV.fetch("GRAPH_HOPPER_ELEVATION_ENABLED", "false").casecmp?("true")
   )
     @base_url = base_url
     @api_key = api_key
     @timeout = timeout
     @restricted_plan = ActiveModel::Type::Boolean.new.cast(restricted_plan)
+    @elevation_enabled = elevation_enabled == true
   end
 
   def route(profile:, points:, options: {})
-    response = perform_request(route_uri, route_body(profile:, points:, options:))
+    include_details = options.is_a?(Hash) && options[:include_details] == true
+    elevation = include_details && @elevation_enabled
+    response = perform_request(route_uri, route_body(profile:, points:, options:, include_details:, elevation:))
     cache_usage_snapshot(response)
     payload = parse_json(response.body)
     unless response.is_a?(Net::HTTPSuccess)
@@ -52,13 +56,17 @@ class GraphHopperAdapter < RoutingProvider
       )
     end
 
-    {
+    # Keep every index aligned with GraphHopper's instruction intervals.
+    coordinates = geometry.fetch("coordinates").map { |position| position_with_elevation(position, elevation) }
+    route = {
       provider: PROVIDER_NAME,
-      geometry: geometry,
+      geometry: geometry.merge("coordinates" => coordinates),
       distance_meters: path.fetch("distance").to_f,
       duration_seconds: path.fetch("time").to_f / 1000.0,
       warnings: extract_warnings(payload)
     }
+    add_route_details(route, path, points.size, elevation) if include_details
+    route
   rescue Timeout::Error, Errno::ETIMEDOUT
     raise UpstreamTimeoutError.new(provider: PROVIDER_NAME)
   rescue JSON::ParserError, KeyError, NoMethodError
@@ -70,14 +78,100 @@ class GraphHopperAdapter < RoutingProvider
 
   private
 
-  def route_body(profile:, points:, options: {})
-    {
+  def route_body(profile:, points:, options:, include_details:, elevation:)
+    body = {
       profile: profile,
       points: points.map { |point| [point.fetch(:lon), point.fetch(:lat)] },
-      instructions: false,
+      instructions: include_details,
       calc_points: true,
       points_encoded: false
     }.merge(translated_options(profile:, options:))
+    body[:elevation] = true if elevation
+    body
+  end
+
+  def add_route_details(route, path, point_count, elevation)
+    warnings = route.fetch(:warnings)
+    if path.key?("snapped_waypoints")
+      snapped = snapped_positions(path["snapped_waypoints"], point_count, elevation)
+      if snapped
+        route[:snapped_waypoints] = snapped
+      else
+        warnings << "Invalid snapped waypoints from routing provider"
+      end
+    end
+
+    return unless path.key?("instructions")
+
+    coordinates = route.fetch(:geometry).fetch("coordinates")
+    raw_instructions = path["instructions"]
+    unless raw_instructions.is_a?(Array)
+      warnings << "Invalid instructions from routing provider"
+      return
+    end
+
+    instructions = raw_instructions.filter_map do |instruction|
+      resolve_instruction(instruction, coordinates, warnings)
+    end
+    warnings << "Invalid instructions from routing provider" if instructions.size < raw_instructions.size
+    route[:instructions] = instructions if raw_instructions.empty? || instructions.any?
+  end
+
+  def snapped_positions(geometry, point_count, elevation)
+    return unless geometry.is_a?(Hash) && geometry["type"] == "LineString"
+
+    positions = geometry["coordinates"]
+    return unless positions.is_a?(Array) && positions.size == point_count && positions.all? { |position| valid_position?(position) }
+
+    positions.map { |position| position_with_elevation(position, elevation) }
+  end
+
+  def resolve_instruction(instruction, coordinates, warnings)
+    return unless instruction.is_a?(Hash)
+
+    interval = instruction["interval"]
+    return unless interval.is_a?(Array) && interval.size == 2 && interval.all?(Integer)
+
+    first, last = interval
+    return unless first >= 0 && first <= last && last < coordinates.size
+
+    position = coordinates[first]
+    return unless valid_position?(position)
+
+    text, street_name, distance, time, sign = instruction.values_at("text", "street_name", "distance", "time", "sign")
+    duration = time / 1000.0 if finite_number?(time) && time >= 0
+    metadata = {
+      text: text.is_a?(String) ? text : nil,
+      street_name: street_name.is_a?(String) ? street_name : nil,
+      distance_meters: finite_number?(distance) && distance >= 0 ? distance : nil,
+      duration_seconds: duration&.finite? ? duration : nil,
+      provider_code: sign.is_a?(Integer) ? sign : nil
+    }.compact
+    if metadata.size < instruction.slice("text", "street_name", "distance", "time", "sign").size
+      warning = "Invalid instruction attributes from routing provider"
+      warnings << warning unless warnings.include?(warning)
+    end
+    { coordinate: position, **metadata }
+  end
+
+  def valid_position?(position)
+    return false unless position.is_a?(Array)
+
+    lon, lat = position
+    finite_number?(lon) && lon.between?(-180, 180) && finite_number?(lat) && lat.between?(-90, 90)
+  end
+
+  def position_with_elevation(position, elevation)
+    return position unless position.is_a?(Array) && position.size > 2
+
+    lon, lat, height = position
+    return [lon, lat, height] if elevation && finite_number?(height)
+
+    [lon, lat]
+  end
+
+  def finite_number?(value)
+    value.is_a?(Numeric) && value.finite?
   end
 
   def translated_options(profile:, options:)
